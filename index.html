@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tOzEyqH7JPmjU2lCCFYsp53pq4dUtmyu92U2opVcQ7c='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src https://script.google.com https://script.googleusercontent.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UkX339UEbIa+w2T1fAUeiwU3G79Nn6EP3H/4aTpqMa8='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src https://script.google.com https://script.googleusercontent.com">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
@@ -129,7 +129,7 @@ async function home() {
     me.accounts.forEach(a => list.append(el('li', a)));
     const nodes = [el('p', me.name + ' さん'), el('h2', 'あなたに見える区分'),
       me.accounts.length ? list : el('p', 'まだ何も許可されていません。オーナーに連絡してください。'),
-      ...(me.status ? [statusPanel()] : []), ...(me.sns ? [advicePanel(), followersPanel(), numbersPanel(me)] : [])];
+      ...(me.status ? [statusPanel()] : []), ...(me.sns ? [advicePanel(), instagramPanel(), followersPanel(), numbersPanel(me)] : [])];
     if (me.role === 'owner') nodes.push(await ownerPanel());
     else {
       const out = el('button', 'ログアウト', { className: 'plain' });
@@ -207,6 +207,18 @@ function advise(posts, today, stale) {
     if (others.length >= 10 && usual > 0 && top.views72 >= usual * 2) return out('hit', { post: top, usual });
   }
   return out(now.length >= 5 && before.length >= 5 ? 'none' : 'thin');
+}
+// Instagram: a post whose last read failed may show old numbers, so it takes no part in totals or comparisons.
+// The candidate needs two comparable posts, at least three days old, and somebody who visited the profile.
+function igSummary(posts, today) {
+  const complete = posts.filter(p => !p.partial), sum = {};
+  ['reach', 'saved', 'profile_visits', 'likes'].forEach(k => {
+    const got = complete.map(p => p[k]).filter(v => typeof v === 'number');
+    sum[k] = got.length ? got.reduce((a, b) => a + b, 0) : null;
+  });
+  const ready = complete.filter(p => typeof p.profile_visits === 'number' && (!today || p.date <= lastFullDay(today)));
+  const top = ready.length < 2 ? null : ready.reduce((a, b) => (b.profile_visits > 0 && (!a || b.profile_visits > a.profile_visits) ? b : a), null);
+  return { count: posts.length, complete: complete.length, sum, topProfile: top };
 }
 // calc:end
 
@@ -397,6 +409,55 @@ function advicePanel() {
     } catch (e) { body.replaceChildren(el('p', why(e))); }
   }
   box.append(el('h2', '今週確かめること（Threads）'), body);
+  body.append(el('p', '読み込んでいます…'));
+  load();
+  return box;
+}
+
+function instagramCard(p) {
+  const card = el('div', '', { className: 'card' });
+  card.append(el('strong', p.date + ' ' + p.account + (p.kind ? '（' + p.kind + '）' : '')), el('div', p.text),
+    el('div', '届いた人数 ' + count(p.reach) + '／表示 ' + count(p.views) + '／保存 ' + count(p.saved) + '／プロフィール ' + count(p.profile_visits)),
+    el('div', 'いいね ' + count(p.likes) + '／コメント ' + count(p.comments) + '／シェア ' + count(p.shares) + '／フォロー ' + count(p.follows), { className: 'note' }));
+  if (p.partial) card.append(el('div', '一部の数字を取れませんでした。前に取れた値を出している場合があります。', { className: 'note' }));
+  if (p.url) card.append(el('a', '投稿を開く', { href: p.url, target: '_blank', rel: 'noopener' }));
+  return card;
+}
+
+function instagramPanel() {
+  const box = el('div'), body = el('div');
+  const num = v => v === null ? '—' : count(v);
+  function account(name, posts) {
+    const s = igSummary(posts, todayJst()), part = el('div');
+    part.append(el('h3', name), el('p', '直近30日の投稿 ' + s.count + '件' + (s.complete < s.count ? 'のうち、数字がそろった ' + s.complete + '件' : '') + 'の合計：保存 ' + num(s.sum.saved) + '／プロフィール ' + num(s.sum.profile_visits) + '／いいね ' + num(s.sum.likes)),
+      table(['投稿日', '届いた人数', '保存', 'プロフィール', 'いいね'], posts.map(p => [monthDay(p.date), num(p.reach), num(p.saved), num(p.profile_visits), num(p.likes)])));
+    const oldest = posts.slice().reverse();
+    [['reach', '届いた人数'], ['saved', '保存']].forEach(([key, label]) => {
+      if (oldest.filter(p => typeof p[key] === 'number').length < 2) return;
+      part.append(el('div', label + '（投稿ごと・古い順）', { className: 'note' }), lineChart(oldest.map(p => ({ date: p.date, value: p[key] })), name + 'の' + label, true));
+    });
+    if (s.topProfile) part.append(el('div', 'プロフィールを見た人がいちばん多かった投稿（' + count(s.topProfile.profile_visits) + '）。同じ話題で、もう1本試す候補です。件数が少なく、投稿してからの日数も違うので、目安です。'), instagramCard(s.topProfile));
+    const all = el('details');
+    all.append(el('summary', '投稿ごとの全部の数字（' + posts.length + '件）'), ...posts.map(instagramCard));
+    part.append(all);
+    return part;
+  }
+  async function load() {
+    try {
+      const d = await call('instagramPosts', token);
+      const nodes = [];
+      if (d.incomplete) nodes.push(el('p', '投稿の一覧を、全部は取れていない可能性があります。'));
+      if (!d.posts.length) nodes.push(el('p', '直近30日の記録はありません。'));
+      else {
+        nodes.push(el('p', '最終取得：' + jst(d.lastFetched), { className: 'note' }));
+        if (d.stale) nodes.push(el('p', '1日以上更新がありません。今の状態は分かりません。'));
+        [...new Set(d.posts.map(p => p.account))].forEach(a => nodes.push(account(a, d.posts.filter(p => p.account === a))));
+        nodes.push(el('p', '数字は1日1回取り込みます。Instagram側の反映は、最大2日ほど遅れます。予約につながったかは、この数字では分かりません。', { className: 'note' }));
+      }
+      body.replaceChildren(...nodes);
+    } catch (e) { body.replaceChildren(el('p', why(e))); }
+  }
+  box.append(el('h2', 'Instagramの数字'), body);
   body.append(el('p', '読み込んでいます…'));
   load();
   return box;
