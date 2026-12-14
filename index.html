@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ki5uKZiJQ2H8uhhEqACqxkEfOsAgqvq5ccJFKAQo2QM='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src https://script.google.com https://script.googleusercontent.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tOzEyqH7JPmjU2lCCFYsp53pq4dUtmyu92U2opVcQ7c='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src https://script.google.com https://script.googleusercontent.com">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
@@ -129,7 +129,7 @@ async function home() {
     me.accounts.forEach(a => list.append(el('li', a)));
     const nodes = [el('p', me.name + ' さん'), el('h2', 'あなたに見える区分'),
       me.accounts.length ? list : el('p', 'まだ何も許可されていません。オーナーに連絡してください。'),
-      ...(me.status ? [statusPanel()] : []), ...(me.sns ? [followersPanel(), numbersPanel(me)] : [])];
+      ...(me.status ? [statusPanel()] : []), ...(me.sns ? [advicePanel(), followersPanel(), numbersPanel(me)] : [])];
     if (me.role === 'owner') nodes.push(await ownerPanel());
     else {
       const out = el('button', 'ログアウト', { className: 'plain' });
@@ -182,6 +182,31 @@ function weekCompare(posts, key, today) {
   const end = lastFullDay(today);
   const now = values(posts, key, addDays(end, -6), end), before = values(posts, key, addDays(end, -13), addDays(end, -7));
   return now.length && before.length ? { now: average(now), nowPosts: now.length, before: average(before), beforePosts: before.length } : null;
+}
+
+const median = list => { const a = list.slice().sort((x, y) => x - y); return a.length ? (a[Math.floor((a.length - 1) / 2)] + a[Math.floor(a.length / 2)]) / 2 : null; };
+// One thing to check per account, the first that applies. These are first guesses to be revised after a few weeks of use.
+const LOW_VIEWS = 10;
+function advise(posts, today, stale) {
+  const end = lastFullDay(today), mid = addDays(end, -7), start = addDays(end, -13);
+  const nowAll = posts.filter(p => p.date > mid && p.date <= end), beforeAll = posts.filter(p => p.date >= start && p.date <= mid);
+  const seen = list => list.filter(p => typeof p.views72 === 'number');
+  const now = seen(nowAll), before = seen(beforeAll);
+  const facts = { now: average(now.map(p => p.views72)), before: average(before.map(p => p.views72)), nowPosts: nowAll.length, beforePosts: beforeAll.length };
+  const best = list => list.reduce((a, b) => (!a || b.views72 > a.views72 ? b : a), null);
+  const out = (kind, more) => Object.assign({ kind }, facts, more);
+  const both = nowAll.concat(beforeAll), missing = both.filter(p => p.state72 === 'missing' || (p.state72 === 'ok' && typeof p.views72 !== 'number')).length;
+  if (both.length && (stale || missing > both.length * 0.2)) return out('data', { missing });
+  if (now.length >= 5 && before.length >= 5 && facts.now < LOW_VIEWS && facts.before < LOW_VIEWS) return out('low');
+  if (beforeAll.length >= 5 && nowAll.length * 2 <= beforeAll.length) return out('fewer');
+  if (now.length >= 10 && before.length >= 10 && facts.before > 0 && facts.now <= facts.before * 0.8) return out('down', { post: best(now.concat(before)) });
+  const top = best(now);
+  if (top) {
+    const others = seen(posts).filter(p => p !== top && p.date <= end).map(p => p.views72);
+    const usual = median(others);
+    if (others.length >= 10 && usual > 0 && top.views72 >= usual * 2) return out('hit', { post: top, usual });
+  }
+  return out(now.length >= 5 && before.length >= 5 ? 'none' : 'thin');
 }
 // calc:end
 
@@ -339,6 +364,40 @@ function numbersPanel(me) {
   account.addEventListener('change', load);
   days.addEventListener('change', load);
   box.append(el('h2', 'Threadsの数字'), account, days, body);
+  load();
+  return box;
+}
+
+const one = v => (Math.round(v * 10) / 10).toLocaleString('ja-JP');
+// [reason, what to do]
+const ADVICE = {
+  data: a => [a.missing ? '直近2週間の投稿 ' + (a.nowPosts + a.beforePosts) + '件のうち、' + a.missing + '件の数字が取れていません。' : '数字が24時間以上更新されていません。', '先に、数字の取得を確かめる。'],
+  low: a => ['1投稿あたりの閲覧が、2週続けて少ないままです（今週 ' + one(a.now) + '、前の週 ' + one(a.before) + '）。', '本数より先に、アカウントの表示状態、プロフィール、投稿の内容を確かめる。'],
+  fewer: a => ['投稿が ' + a.beforePosts + '本から ' + a.nowPosts + '本に減りました。', '減った理由と、今週の投稿の予定を確かめる。'],
+  down: a => ['1投稿あたりの閲覧が ' + one(a.before) + ' から ' + one(a.now) + ' に下がりました（投稿 ' + a.beforePosts + '本 → ' + a.nowPosts + '本）。', '下の、よく見られた投稿の話題をもう一度使ってみる。'],
+  hit: a => ['いつも（' + one(a.usual) + '）の2倍以上見られた投稿があります。偶然の場合もあります。', '下の投稿と同じ話題で、続きを1本作ってみる。'],
+  none: () => ['直近2週間に、目立った変化はありません。', '今週は、はっきりした提案はありません。'],
+  thin: () => ['投稿か数字がまだ少なく、比べられません。', 'まだ判断できません。']
+};
+
+function advicePanel() {
+  const box = el('div'), body = el('div');
+  async function load() {
+    try {
+      const d = await call('numbers', token, { days: 30, account: '' });
+      const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+      body.replaceChildren(...d.totals.map(t => {
+        const a = advise(d.posts.filter(p => p.account === t.account), today, d.stale);
+        const card = el('div', '', { className: 'card' }), words = ADVICE[a.kind](a);
+        card.append(el('strong', t.account), el('div', words[0]), el('div', 'すること：' + words[1]));
+        if (a.post) card.append(postCard(a.post));
+        return card;
+      }));
+      body.append(el('p', '直近1週間（3日前まで）と、その前の1週間を、投稿から72時間後の閲覧で比べています。提案は試す候補です。予約につながったかは、この数字では分かりません。翌週の同じ欄で確かめてください。', { className: 'note' }));
+    } catch (e) { body.replaceChildren(el('p', why(e))); }
+  }
+  box.append(el('h2', '今週確かめること（Threads）'), body);
+  body.append(el('p', '読み込んでいます…'));
   load();
   return box;
 }
