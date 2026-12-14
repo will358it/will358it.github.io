@@ -1,29 +1,441 @@
 <!DOCTYPE html>
-<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ki5uKZiJQ2H8uhhEqACqxkEfOsAgqvq5ccJFKAQo2QM='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src https://script.google.com https://script.googleusercontent.com">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://script.google.com https://script.googleusercontent.com">
-<title>接続の試し</title>
-<style>body{background:#fff;color:#14213d;font-family:-apple-system,sans-serif;max-width:560px;margin:0 auto;padding:20px;line-height:1.8}
-#result{border:2px solid #1d4ed8;border-radius:10px;padding:14px;font-size:20px;font-weight:700}
-button{font:inherit;font-weight:700;background:#1d4ed8;color:#fff;border:0;border-radius:8px;padding:10px 18px}</style></head><body>
-<h1>接続の試し</h1>
-<p>このページには、数字も個人情報もありません。</p>
-<p id="result" role="status">確認しています…</p>
-<button id="again">もう一度確認する</button>
+<meta name="referrer" content="no-referrer">
+<title>SHINE ダッシュボード</title>
+<style>
+body{margin:0;background:#fff;color:#14213d;font-family:"Hiragino Sans","Noto Sans JP",system-ui,sans-serif;font-size:16px;line-height:1.7}
+main{max-width:720px;margin:0 auto;padding:16px}
+h1{font-size:21px;margin:0 0 12px}
+h2{font-size:18px;margin:28px 0 8px;border-bottom:2px solid #1d4ed8}
+h3{font-size:16px;margin:18px 0 6px}
+select{font:inherit;color:#14213d;background:#fff;border:1px solid #c7d2e8;border-radius:6px;padding:6px;margin-right:8px;max-width:100%}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid #c7d2e8;padding:6px 8px;text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+@media (max-width:480px){table{font-size:12.5px}th,td{padding:6px 3px}}
+a{color:#1d4ed8}
+a.button{color:#fff}
+button,.button{font:inherit;font-weight:700;background:#1d4ed8;color:#fff;border:1px solid #1d4ed8;border-radius:8px;padding:10px 18px;text-decoration:none;display:inline-block}
+button.plain{background:#fff;color:#1d4ed8}
+input[type=text],input[type=email],input[type=password]{font:inherit;width:100%;box-sizing:border-box;border:1px solid #c7d2e8;border-radius:6px;padding:8px;color:#14213d}
+label{display:block;margin:8px 0}
+.card{border:1px solid #c7d2e8;border-radius:10px;padding:10px 14px;margin:8px 0}
+.note{color:#3b4a6b;font-size:14px;word-break:break-all}
+.chart{margin:6px 0 2px;max-width:400px}
+.chart svg{display:block;width:100%;height:auto;touch-action:manipulation}
+.chart text{font-size:11px;fill:#3b4a6b}
+.picked{font-size:14px;min-height:1.7em}
+.big{font-size:22px;font-weight:700}
+.entry{display:inline-block;margin-right:8px;white-space:nowrap}
+</style>
+</head>
+<body>
+<main>
+<h1>SHINE ダッシュボード</h1>
+<p id="message" role="status" hidden></p>
+<div id="view">読み込んでいます…</div>
+</main>
 <script>
-const URL_ = 'https://script.google.com/macros/s/AKfycbyt0rBsbZkl9AVZ9bSRJMM8RJFBsD5q4-o37MAbGUcA2Fs9Xe3a_zhRT0jpUyrD3Ig9/exec';
-const out = document.getElementById('result');
-async function check() {
-out.textContent = '確認しています…';
-try {
-const res = await fetch(URL_, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: '{}', credentials: 'omit', cache: 'no-store' });
-const data = await res.json();
-out.textContent = data.ok === true ? '成功：返事を読めました。' : '失敗：返事の形が違います。';
-} catch (e) {
-out.textContent = '失敗：返事を読めませんでした（' + e.name + '）。';
+// What the page inside Google gets from doGet, worked out here for the page hosted outside.
+if (window.top !== window) { document.body.textContent = ''; throw new Error('framed'); }
+const BOOT = (() => {
+  const q = new URLSearchParams(location.search), code = q.get('code'), state = q.get('state');
+  const back = code || state || q.get('error');
+  // The one-time code does not stay in the address bar or history.
+  if (back) history.replaceState(null, '', location.pathname);
+  return { api: 'https://script.google.com/macros/s/AKfycbznz897g0i3knGxLRwvVL8k5QBhph8e_m-W0siA-ccoLbz_s90RAgQuoDZG_APwuqgZcg/exec', url: 'https://will358it.github.io/',
+    login: code && state ? { mode: 'finish', code, state } : { mode: 'start', notice: back ? 'ログインが完了しませんでした。もう一度お試しください。' : undefined } };
+})();
+const KEY = 'shineDashToken';
+const view = document.getElementById('view'), message = document.getElementById('message');
+let token = '';
+
+function el(tag, text, attrs) {
+  const n = document.createElement(tag);
+  if (text) n.textContent = text;
+  if (attrs) Object.keys(attrs).forEach(k => { n[k] = attrs[k]; });
+  return n;
 }
+function show(...nodes) { view.replaceChildren(...nodes); }
+function say(text) { message.textContent = text || ''; message.hidden = !text; }
+function store(kind) { try { return kind === 'device' ? localStorage : sessionStorage; } catch (e) { return null; } }
+function call(name, ...args) {
+  // Outside Google there is no google.script.run. No Google cookies are sent: several signed-in accounts make Google refuse the request.
+  if (BOOT.api) {
+    return fetch(BOOT.api, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, credentials: 'omit', cache: 'no-store', body: JSON.stringify({ fn: name, args }) })
+      .then(r => r.json()).then(j => { if (j.error) throw Error(j.error); return j.value; });
+  }
+  return new Promise((ok, ng) => google.script.run.withSuccessHandler(ok).withFailureHandler(ng)[name](...args));
 }
-document.getElementById('again').addEventListener('click', check);
-check();
+// Server errors are "[SHINE:CODE] fixed Japanese text"; anything else gets a fixed line.
+function why(e) {
+  const m = /\[SHINE:[A-Z_]+\]\s*(.*)$/.exec(String(e && e.message || ''));
+  return m ? m[1] : 'うまくいきませんでした。少し待ってからもう一度お試しください。';
+}
+function forget() {
+  token = '';
+  ['tab', 'device'].forEach(k => { const s = store(k); if (s) try { s.removeItem(KEY); } catch (e) {} });
+}
+async function sha256(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function startPage(notice) {
+  forget(); say(notice);
+  if (/Line\/|FBAN|FBAV|Instagram/.test(navigator.userAgent)) {
+    show(el('p', 'このアプリ内の画面ではログインできません。Safari か Chrome で開いてください。'),
+      el('a', 'ブラウザで開く', { className: 'button', href: BOOT.url + '?openExternalBrowser=1', target: '_top' }));
+    return;
+  }
+  const tab = store('tab');
+  if (!tab) { say('このブラウザではログインできません。プライベートモードを切ってお試しください。'); show(); return; }
+  show(el('p', '準備しています…'));
+  try {
+    const nonce = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+    const r = await call('beginLogin', await sha256(nonce));
+    const keep = el('input', '', { type: 'checkbox' }), label = el('label');
+    label.append(keep, ' 今日はログインしたままにする（夜中の12時まで。自分のスマホだけ）');
+    const a = el('a', 'Googleでログイン', { className: 'button', href: r.url, target: '_top' });
+    a.addEventListener('click', () => { tab.setItem('shineNonce', nonce); tab.setItem('shineKeep', keep.checked ? '1' : ''); });
+    show(el('p', '登録されたご自分の Google アカウントでログインしてください。'), label, a);
+  } catch (e) { say(why(e)); show(); }
+}
+
+async function finishPage() {
+  const tab = store('tab');
+  const nonce = tab && tab.getItem('shineNonce') || '', keep = !!(tab && tab.getItem('shineKeep'));
+  if (tab) { tab.removeItem('shineNonce'); tab.removeItem('shineKeep'); }
+  try {
+    const r = await call('finishLogin', BOOT.login.code, BOOT.login.state, nonce, keep);
+    forget(); token = r.token;
+    const s = store(r.remember ? 'device' : 'tab');
+    if (s) try { s.setItem(KEY, token); } catch (e) {}
+    await home();
+  } catch (e) { await startPage(why(e)); }
+}
+
+async function home() {
+  try {
+    const me = await call('whoami', token);
+    say('');
+    const list = el('ul');
+    me.accounts.forEach(a => list.append(el('li', a)));
+    const nodes = [el('p', me.name + ' さん'), el('h2', 'あなたに見える区分'),
+      me.accounts.length ? list : el('p', 'まだ何も許可されていません。オーナーに連絡してください。'),
+      ...(me.status ? [statusPanel()] : []), ...(me.sns ? [followersPanel(), numbersPanel(me)] : [])];
+    if (me.role === 'owner') nodes.push(await ownerPanel());
+    else {
+      const out = el('button', 'ログアウト', { className: 'plain' });
+      out.addEventListener('click', async () => {
+        try { await call('logout', token); await startPage('ログアウトしました。'); }
+        catch (e) { say('ログアウトを確認できませんでした。もう一度押してください。'); }
+      });
+      nodes.push(out);
+    }
+    show(...nodes);
+  } catch (e) {
+    // Only the server saying the login is no longer good ends it. A lost connection keeps it, so it can be retried.
+    if (BOOT.login && /\[SHINE:(LOGIN|PERMISSION)\]/.test(String(e && e.message))) await startPage(why(e));
+    else if (BOOT.login) {
+      const again = el('button', 'もう一度読み込む');
+      again.addEventListener('click', () => { say(''); show(el('p', '読み込んでいます…')); home(); });
+      say(why(e)); show(again);
+    } else { say(why(e)); show(); }
+  }
+}
+
+const count = v => v === null || v === undefined ? '未取得' : Number(v).toLocaleString('ja-JP');
+const jst = iso => iso ? new Date(iso).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'なし';
+
+function table(heads, rows) {
+  const t = el('table'), wrap = el('div', '', { className: 'scroll' });
+  [heads, ...rows].forEach((cells, i) => {
+    const tr = el('tr');
+    cells.forEach(c => tr.append(el(i ? 'td' : 'th', String(c))));
+    t.append(tr);
+  });
+  wrap.append(t);
+  return wrap;
+}
+
+// calc:start
+const addDays = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+// The last posting day whose 72-hour value can exist.
+const lastFullDay = today => addDays(today, -3);
+const average = list => list.length ? list.reduce((a, b) => a + b, 0) / list.length : null;
+const values = (posts, key, from, to) => posts.filter(p => p.date >= from && p.date <= to && typeof p[key] === 'number').map(p => p[key]);
+
+function dailyAverage(posts, key, today, days) {
+  const out = [];
+  for (let d = addDays(today, -days); d <= lastFullDay(today); d = addDays(d, 1)) out.push({ date: d, value: average(values(posts, key, d, d)) });
+  return out;
+}
+
+function weekCompare(posts, key, today) {
+  const end = lastFullDay(today);
+  const now = values(posts, key, addDays(end, -6), end), before = values(posts, key, addDays(end, -13), addDays(end, -7));
+  return now.length && before.length ? { now: average(now), nowPosts: now.length, before: average(before), beforePosts: before.length } : null;
+}
+// calc:end
+
+const monthDay = day => Number(day.slice(5, 7)) + '/' + Number(day.slice(8, 10));
+const todayJst = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+const short = v => Number(v).toLocaleString('ja-JP', { maximumFractionDigits: 1 });
+
+function svg(tag, attrs, text) {
+  const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  Object.keys(attrs).forEach(k => n.setAttribute(k, attrs[k]));
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+
+// One line, one measure. A day without a value breaks the line; it is never drawn as zero.
+// fromZero is false for follower counts, where a change of a few would otherwise be invisible; both ends are labelled.
+function lineChart(points, name, fromZero) {
+  const box = el('div', '', { className: 'chart' }), known = points.filter(p => typeof p.value === 'number');
+  if (!known.length) { box.append(el('div', 'この期間の記録はありません', { className: 'note' })); return box; }
+  const all = known.map(p => p.value);
+  let top = Math.max(...all), bottom = fromZero ? 0 : Math.min(...all);
+  if (top === bottom) { top += 1; if (!fromZero) bottom = Math.max(0, bottom - 1); }
+  const W = 320, H = 130, L = 40, R = 8, T = 10, B = 20;
+  const x = i => L + (points.length < 2 ? 0 : i * (W - L - R) / (points.length - 1));
+  const y = v => T + (1 - (v - bottom) / (top - bottom)) * (H - T - B);
+  const picture = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': name + 'の推移' });
+  [top, bottom].forEach(v => picture.append(svg('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: '#c7d2e8' }),
+    svg('text', { x: L - 4, y: y(v) + 4, 'text-anchor': 'end' }, short(v))));
+  picture.append(svg('text', { x: L, y: H - 4 }, monthDay(points[0].date)),
+    svg('text', { x: W - R, y: H - 4, 'text-anchor': 'end' }, monthDay(points[points.length - 1].date)));
+  let path = '', drawing = false;
+  points.forEach((p, i) => {
+    if (typeof p.value !== 'number') { drawing = false; return; }
+    path += (drawing ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(p.value).toFixed(1);
+    drawing = true;
+  });
+  picture.append(svg('path', { d: path, fill: 'none', stroke: '#1d4ed8', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+  const picked = el('div', '', { className: 'picked' });
+  const say = p => { picked.textContent = monthDay(p.date) + '：' + short(p.value); };
+  points.forEach((p, i) => {
+    if (typeof p.value !== 'number') return;
+    picture.append(svg('circle', { cx: x(i), cy: y(p.value), r: 3, fill: '#1d4ed8' }));
+    const hit = svg('rect', { x: x(i) - 6, y: T, width: 12, height: H - T - B, fill: 'transparent' });
+    hit.append(svg('title', {}, monthDay(p.date) + '：' + short(p.value)));
+    ['click', 'mouseenter'].forEach(type => hit.addEventListener(type, () => say(p)));
+    picture.append(hit);
+  });
+  say(known[known.length - 1]);
+  box.append(picture, picked);
+  return box;
+}
+
+function change(s) {
+  if (typeof s.latest !== 'number') return '';
+  const since = s.stale ? monthDay(s.date) + '時点。' : '';
+  if (typeof s.weekAgo !== 'number') return since + '7日前との比較は未取得';
+  const n = s.latest - s.weekAgo;
+  return since + '7日前より ' + (n > 0 ? '+' + count(n) : n < 0 ? '−' + count(-n) : '±0');
+}
+
+function followersPanel() {
+  const box = el('div'), body = el('div');
+  async function load() {
+    try {
+      const d = await call('followers', token);
+      if (!d.series.length) { body.replaceChildren(el('p', 'まだ記録がありません。')); return; }
+      body.replaceChildren(...d.series.map(s => {
+        const card = el('div', '', { className: 'card' });
+        card.append(el('strong', s.account + '（' + s.medium + '）'),
+          el('div', typeof s.latest === 'number' ? count(s.latest) + '人' : '未取得', { className: 'big' }), el('div', change(s), { className: 'note' }));
+        // A single point is not a trend: wait for a second day before drawing.
+        card.append(s.days.filter(p => typeof p.count === 'number').length < 2 ? el('div', '推移の線は、2日分の記録がそろうと表示します。', { className: 'note' })
+          : lineChart(s.days.map(p => ({ date: p.date, value: p.count })), s.account + 'のフォロワー数', false));
+        return card;
+      }));
+    } catch (e) { body.replaceChildren(el('p', why(e))); }
+  }
+  box.append(el('h2', 'フォロワー数の推移（直近14日）'), body);
+  body.append(el('p', '読み込んでいます…'));
+  load();
+  return box;
+}
+
+// How the posts have been doing over time, one card per account.
+function trendCards(d, days) {
+  const box = el('div'), measure = el('select'), list = el('div');
+  measure.append(el('option', '閲覧', { value: 'views' }), el('option', 'いいね', { value: 'likes' }));
+  function draw() {
+    const name = measure.options[measure.selectedIndex].text, key = measure.value + '72', today = todayJst();
+    const cards = d.totals.map(t => t.account).map(account => {
+      const mine = d.posts.filter(p => p.account === account);
+      if (!mine.some(p => typeof p[key] === 'number')) return null;
+      const card = el('div', '', { className: 'card' }), w = weekCompare(mine, key, today);
+      card.append(el('strong', account));
+      if (w) {
+        const rate = w.before > 0 ? '（' + (w.now >= w.before ? '+' : '−') + Math.round(Math.abs(w.now - w.before) / w.before * 100) + '%）' : '';
+        card.append(el('div', '直近1週間は1投稿あたり ' + short(w.now) + rate, { className: 'big' }),
+          el('div', 'その前の1週間は ' + short(w.before) + '。投稿数は ' + w.nowPosts + '件と ' + w.beforePosts + '件。', { className: 'note' }));
+      } else card.append(el('div', days < 30 ? '前の週との比較は「直近30日」で表示します。' : '前の週との比較はまだできません。', { className: 'note' }));
+      card.append(lineChart(dailyAverage(mine, key, today, days), account + 'の' + name, true));
+      return card;
+    }).filter(Boolean);
+    list.replaceChildren(...(cards.length ? cards : [el('p', 'まだ72時間後の値がありません。')]));
+  }
+  measure.addEventListener('change', draw);
+  box.append(el('h3', '投稿の反応の推移'), el('p', '投稿した日ごとの、1投稿あたりの数（投稿から72時間後）。直近3日は集計中のため入りません。', { className: 'note' }), measure, list);
+  draw();
+  return box;
+}
+
+const topPosts = posts => posts.filter(p => typeof p.views72 === 'number').sort((a, b) => b.views72 - a.views72).slice(0, 5);
+
+function postCard(p) {
+  const card = el('div', '', { className: 'card' });
+  const frame = (label, v, l, r) => el('div', label + '：閲覧 ' + count(v) + '／いいね ' + count(l) + '／返信 ' + count(r));
+  card.append(el('strong', p.date + ' ' + p.account), el('div', p.text), frame('24時間後', p.views24, p.likes24, p.replies24),
+    p.state72 === 'pending' ? el('div', '72時間後：集計中') : frame('72時間後', p.views72, p.likes72, p.replies72));
+  if (p.url) card.append(el('a', '投稿を開く', { href: p.url, target: '_blank', rel: 'noopener' }));
+  return card;
+}
+
+function numbersPanel(me) {
+  const box = el('div'), body = el('div'), account = el('select'), days = el('select');
+  account.append(el('option', 'すべて', { value: '' }), ...me.accounts.map(a => el('option', a, { value: a })));
+  days.append(el('option', '直近30日', { value: '30' }), el('option', '直近7日', { value: '7' }));
+  let asked = 0;
+  async function load() {
+    const mine = ++asked;
+    body.replaceChildren(el('p', '読み込んでいます…'));
+    try {
+      const d = await call('numbers', token, { days: Number(days.value), account: account.value });
+      if (mine !== asked) return;
+      const top = topPosts(d.posts);
+      const nodes = [el('p', '最終取得：' + jst(d.lastFetched), { className: 'note' })];
+      if (d.stale) nodes.push(el('p', d.lastFetched ? '24時間以上更新がありません。今の状態は分かりません。' : '更新状況は確認できません。'));
+      nodes.push(trendCards(d, Number(days.value)));
+      nodes.push(el('h3', '区分ごとの表'), table(['区分', '投稿', '閲覧', 'いいね', '返信', '値あり'],
+        d.totals.map(t => [t.account, t.posts, t.measured ? count(t.views) : '—', t.measured ? count(t.likes) : '—', t.measured ? count(t.replies) : '—', t.measured + '/' + t.posts])),
+        el('p', '合計は投稿から72時間後の値です。「値あり」は、合計に入った投稿の数です。', { className: 'note' }));
+      nodes.push(el('h3', 'よく見られた投稿'), ...(top.length ? top.map(postCard) : [el('p', 'まだ72時間後の値がありません。')]));
+      const all = el('details');
+      all.append(el('summary', '投稿ごとの一覧（' + d.posts.length + '件）'), ...d.posts.map(postCard));
+      nodes.push(all);
+      if (d.issues && (d.issues.duplicated.length || d.issues.unmatched.length)) {
+        nodes.push(el('h3', 'シートの確認が必要（オーナーだけに表示）'));
+        if (d.issues.duplicated.length) nodes.push(el('p', '投稿処理IDが重複：' + d.issues.duplicated.join('、'), { className: 'note' }));
+        if (d.issues.unmatched.length) nodes.push(el('p', '店舗が分からない：' + d.issues.unmatched.join('、'), { className: 'note' }));
+      }
+      body.replaceChildren(...nodes);
+    } catch (e) {
+      if (mine !== asked) return;
+      body.replaceChildren(el('p', why(e)));
+    }
+  }
+  account.addEventListener('change', load);
+  days.addEventListener('change', load);
+  box.append(el('h2', 'Threadsの数字'), account, days, body);
+  load();
+  return box;
+}
+
+const CARD_NAMES = { check: '予約の照合（15分ごと）', sync: 'カレンダー同期（毎時）' };
+const STATE_WORDS = { ok: '動いています', attention: '確認が必要です', stale: '更新がありません。状態は分かりません', unreadable: '読み取れません' };
+const CODE_WORDS = { LOGIN: 'SALON BOARD の再ログインが必要', RECOVERY: '復旧の確認が必要', RATE_LIMIT: 'アクセス制限の待ち時間中', STORE_READ: '店の読み取りに失敗',
+  STOPPED: '途中で止まった', FAILED: '同期に失敗', PROBLEMS: '問題あり', WOULD_STOP: '反映を止める条件に当たった', DRY_RUN: '確認だけのモード' };
+const COUNT_WORDS = { review: '確認待ち', hold: '保留', gap: 'もう一方の店に未登録', proposals: '登録の提案', problems: '問題' };
+
+function statusPanel() {
+  const box = el('div'), body = el('div');
+  const at = ms => ms > 0 ? jst(ms) : '不明';
+  async function load() {
+    try {
+      const d = await call('statusCards', token);
+      body.replaceChildren(...d.cards.map(c => {
+        const card = el('div', '', { className: 'card' });
+        card.append(el('strong', CARD_NAMES[c.key]), el('div', STATE_WORDS[c.state] || STATE_WORDS.unreadable));
+        (c.codes || []).forEach(code => { if (CODE_WORDS[code]) card.append(el('div', '・' + CODE_WORDS[code])); });
+        if (c.state !== 'unreadable') {
+          card.append(el('div', '最終実行 ' + at(c.runAt) + ' ／ 確認できた最後の成功 ' + at(c.okAt)));
+          // Listed by name: an unknown count can arrive with its key missing, and it must still say so.
+          card.append(el('div', (c.key === 'check' ? ['review', 'hold', 'gap', 'proposals'] : ['problems'])
+            .map(k => COUNT_WORDS[k] + ' ' + (typeof (c.counts || {})[k] === 'number' ? c.counts[k] + '件' : '不明')).join('・')));
+        }
+        card.append(el('div', '受け取り ' + at(c.receivedAt), { className: 'note' }));
+        return card;
+      }));
+    } catch (e) { body.replaceChildren(el('p', why(e))); }
+  }
+  box.append(el('h2', '予約の状態'), body);
+  body.append(el('p', '読み込んでいます…'));
+  load();
+  return box;
+}
+
+async function ownerPanel() {
+  const data = await call('listStaff', token);
+  const box = el('div'), form = el('div', '', { className: 'card' });
+  const redraw = async text => { await home(); say(text); };
+  box.append(el('h2', 'スタッフ管理'), el('p', 'アイとホワイトニングは、「SNSの数字」を許可した全員に見えます。', { className: 'note' }));
+  data.staff.forEach(p => {
+    const card = el('div', '', { className: 'card' });
+    const edit = el('button', '変更', { className: 'plain' });
+    edit.addEventListener('click', () => { fill(p); form.scrollIntoView(); });
+    card.append(el('strong', p.name), el('div', p.email, { className: 'note' }),
+      el('div', (p.active ? '利用できる' : '停止中') + '／SNSの数字：' + (p.sns ? '見える' : '見えない') + '／予約の状態：' + (p.status ? '見える' : '見えない') + (p.accounts.length ? '／' + p.accounts.join('、') : '') + (p.linked ? '' : '／まだログインなし')), edit);
+    box.append(card);
+  });
+
+  const name = el('input', '', { type: 'text', maxLength: 30 }), email = el('input', '', { type: 'email', autocapitalize: 'off' });
+  const active = el('input', '', { type: 'checkbox' }), sns = el('input', '', { type: 'checkbox' }), status = el('input', '', { type: 'checkbox' });
+  const picks = data.choices.map(a => ({ a, box: el('input', '', { type: 'checkbox' }) }));
+  const title = el('strong');
+  let id = '';
+  function row(before, input, after) { const l = el('label'); if (before) l.append(before); l.append(input); if (after) l.append(' ' + after); return l; }
+  function fill(p) {
+    id = p ? p.id : ''; title.textContent = p ? p.name + ' さんの変更' : 'スタッフを追加';
+    name.value = p ? p.name : ''; email.value = p ? p.email : ''; active.checked = p ? p.active : true; sns.checked = p ? p.sns : false; status.checked = p ? p.status : false;
+    picks.forEach(x => { x.box.checked = !!p && p.accounts.indexOf(x.a) >= 0; });
+  }
+  const save = el('button', '保存（登録）'), fresh = el('button', '入力欄を空にする', { className: 'plain' });
+  fresh.addEventListener('click', () => fill(null));
+  save.addEventListener('click', async () => {
+    save.disabled = true;
+    try {
+      await call('saveStaff', token, { id, name: name.value, email: email.value, active: active.checked, sns: sns.checked, status: status.checked, accounts: picks.filter(x => x.box.checked).map(x => x.a) });
+      await redraw('保存しました。');
+    } catch (e) { say(why(e)); save.disabled = false; }
+  });
+  fill(null);
+  form.append(title, row('名前', name), row('Googleアカウントのメール', email), row('', active, '利用できる'), row('', sns, 'SNSの数字を見せる'), row('', status, '予約の状態を見せる'),
+    ...picks.map(x => row('', x.box, x.a)), save, ' ', fresh);
+  box.append(form);
+
+  const cid = el('input', '', { type: 'text', value: data.clientId }), secret = el('input', '', { type: 'password' });
+  const cfg = el('button', 'ログイン設定を保存');
+  cfg.addEventListener('click', async () => {
+    cfg.disabled = true;
+    try { await call('setLoginConfig', token, cid.value, secret.value); await redraw('ログイン設定を保存しました。'); }
+    catch (e) { say(why(e)); cfg.disabled = false; }
+  });
+  box.append(el('h2', 'ログイン設定'), el('p', data.configured ? '設定済みです。' : 'まだ設定していません。'),
+    el('p', 'スタッフに送るアドレス：' + data.url, { className: 'note' }),
+    row('クライアント ID', cid), row('クライアント シークレット', secret), cfg);
+  return box;
+}
+
+(async () => {
+  if (BOOT.login && BOOT.login.mode === 'finish') return finishPage();
+  if (BOOT.login) {
+    for (const k of ['tab', 'device']) { const s = store(k); if (s && s.getItem(KEY)) { token = s.getItem(KEY); break; } }
+    if (!token || BOOT.login.notice) return startPage(BOOT.login.notice);
+  }
+  await home();
+})();
 </script>
-</body></html>
+</body>
+</html>
