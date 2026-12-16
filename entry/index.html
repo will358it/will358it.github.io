@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="サロン入口">
+<meta name="theme-color" content="#0f4c5c">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+<title>サロン入口</title>
+</head>
+<body>
+<main>
+  <header>
+    <p id="today" class="today"></p>
+    <h1>サロン入口</h1>
+  </header>
+
+  <nav class="actions" aria-label="よく使う操作">
+    <button type="button" id="btn-idea" class="action primary">
+      <span class="label">アイデアを預ける</span>
+      <span class="hint">思いついたことを1行で</span>
+    </button>
+    <button type="button" id="btn-task" class="action">
+      <span class="label">タスクを追加する</span>
+      <span class="hint">朝のウィジェットに入れる</span>
+    </button>
+    <a id="btn-booking" class="action" href="https://calendar.google.com/calendar/r/day" rel="noopener noreferrer">
+      <span class="label">今日の予約を見る</span>
+      <span class="hint">Google カレンダーを開く</span>
+    </a>
+  </nav>
+
+  <section id="idea-panel" class="panel" hidden aria-labelledby="idea-title">
+    <h2 id="idea-title">アイデアを預ける</h2>
+    <label for="idea-text" class="sr">アイデア</label>
+    <textarea id="idea-text" rows="4" maxlength="2000" placeholder="例: 口コミ返信の定型文を月初に見直す"></textarea>
+    <div class="row">
+      <button type="button" id="idea-send" class="send">預ける</button>
+      <button type="button" id="idea-close" class="ghost">閉じる</button>
+    </div>
+  </section>
+
+  <p id="message" class="message" role="status" aria-live="polite" hidden></p>
+
+  <details id="settings" class="settings">
+    <summary>設定（最初の1回だけ）</summary>
+    <label for="set-idea">アイデアの送り先URL
+      <input id="set-idea" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec">
+    </label>
+    <label for="set-task">タスク追加のリンク
+      <input id="set-task" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="scriptable:///run/スクリプト名">
+    </label>
+    <div class="row">
+      <button type="button" id="set-save" class="send">保存</button>
+      <button type="button" id="queue-flush" class="ghost">未送信を送る（<span id="queue-count">0</span>件）</button>
+    </div>
+    <p class="note">この端末の中にだけ保存されます。ほかの人や公開ページには出ません。</p>
+  </details>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
