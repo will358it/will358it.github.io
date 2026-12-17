@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Xy255oTjk/SvYNpcPhSeY4llT0NXw0XqWEs99B+N+VA='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src https://script.google.com https://script.googleusercontent.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2Rd+aoReFWGLs0hgnpZXAh2UffmYZTw4ftTrmqUZwHc='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src https://script.google.com https://script.googleusercontent.com">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
@@ -12,6 +12,14 @@ body{margin:0;background:#fff;color:#14213d;font-family:"Hiragino Sans","Noto Sa
 main{max-width:720px;margin:0 auto;padding:16px}
 h1{font-size:21px;margin:0 0 12px}
 h2{font-size:18px;margin:28px 0 8px;border-bottom:2px solid #1d4ed8}
+.fold{margin:22px 0 8px;border-bottom:2px solid #1d4ed8}
+.fold>summary{list-style:none;cursor:pointer;padding:6px 0 8px;position:relative;padding-right:84px}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary::after{content:'詳細 ▼';position:absolute;right:0;top:8px;font-size:13px;color:#1d4ed8;font-weight:700}
+.fold[open]>summary::after{content:'閉じる ▲'}
+.foldtitle{font-size:18px;font-weight:700;display:block}
+.foldhead{font-size:14px;color:#334155;margin-top:3px;line-height:1.5}
+.fold>div{padding-bottom:12px}
 h3{font-size:16px;margin:18px 0 6px}
 select{font:inherit;color:#14213d;background:#fff;border:1px solid #c7d2e8;border-radius:6px;padding:6px;margin-right:8px;max-width:100%}
 .scroll{overflow-x:auto}
@@ -123,6 +131,18 @@ async function finishPage() {
   } catch (e) { await startPage(why(e)); }
 }
 
+// A panel is shown as its title plus one headline line; tapping opens the full panel. Panels send the headline when their data arrives.
+function fold(box, open) {
+  const h = box.querySelector('h2'), det = el('details', '', { className: 'fold' }), head = el('div', '', { className: 'foldhead' });
+  det.open = !!open;
+  det.append(el('summary', ''), box);
+  det.firstChild.append(el('span', h.textContent, { className: 'foldtitle' }), head);
+  h.remove();
+  box.addEventListener('headline', e => { head.textContent = e.detail; });
+  return det;
+}
+const headline = (box, text) => box.dispatchEvent(new CustomEvent('headline', { detail: text }));
+
 async function home() {
   try {
     const me = await call('whoami', token);
@@ -131,8 +151,8 @@ async function home() {
     me.accounts.forEach(a => list.append(el('li', a)));
     const nodes = [el('p', me.name + ' さん'), el('h2', 'あなたに見える区分'),
       me.accounts.length ? list : el('p', 'まだ何も許可されていません。オーナーに連絡してください。'),
-      ...(me.plan ? [planPanel()] : []), ...(me.status ? [statusPanel()] : []), ...(me.sns ? [advicePanel(), instagramPanel(), followersPanel(), numbersPanel(me)] : []),
-      ...(me.role === 'owner' ? [shopPanel()] : [])];
+      ...(me.plan ? [fold(planPanel(), true)] : []), ...(me.status ? [fold(statusPanel())] : []), ...(me.sns ? [fold(advicePanel()), fold(instagramPanel()), fold(followersPanel()), fold(numbersPanel(me))] : []),
+      ...(me.role === 'owner' ? [fold(shopPanel())] : [])];
     if (me.role === 'owner') nodes.push(await ownerPanel());
     else {
       const out = el('button', 'ログアウト', { className: 'plain' });
@@ -289,7 +309,8 @@ function followersPanel() {
   async function load() {
     try {
       const d = await call('followers', token);
-      if (!d.series.length) { body.replaceChildren(el('p', 'まだ記録がありません。')); return; }
+      if (!d.series.length) { body.replaceChildren(el('p', 'まだ記録がありません。')); headline(box, 'まだ記録がありません'); return; }
+      headline(box, d.series.slice(0, 3).map(s => s.account.replace(/^(SHINE|Rill SHINE) /, '') + ' ' + (typeof s.latest === 'number' ? count(s.latest) + '人' : '未取得')).join('／') + (d.series.length > 3 ? '　ほか' + (d.series.length - 3) + '件' : ''));
       body.replaceChildren(...d.series.map(s => {
         const card = el('div', '', { className: 'card' });
         card.append(el('strong', s.account + '（' + s.medium + '）'),
@@ -373,6 +394,8 @@ function numbersPanel(me) {
         if (d.issues.unmatched.length) nodes.push(el('p', '店舗が分からない：' + d.issues.unmatched.join('、'), { className: 'note' }));
       }
       body.replaceChildren(...nodes);
+      const posts = d.totals.reduce((a, t) => a + t.posts, 0), views = d.totals.reduce((a, t) => a + (t.measured ? t.views : 0), 0);
+      headline(box, (days.value === '7' ? '直近7日' : '直近30日') + '：投稿 ' + posts + '件／閲覧 ' + count(views) + (d.stale ? '（更新が止まっています）' : ''));
     } catch (e) {
       if (mine !== asked) return;
       body.replaceChildren(el('p', why(e)));
@@ -410,6 +433,7 @@ function advicePanel() {
         if (a.post) card.append(postCard(a.post));
         return card;
       }));
+      headline(box, d.totals.length ? (() => { const t = d.totals[0], a = advise(d.posts.filter(p => p.account === t.account), today, d.stale); return t.account.replace(/^SHINE /, '') + '：' + ADVICE[a.kind](a)[0].slice(0, 38) + (ADVICE[a.kind](a)[0].length > 38 ? '…' : ''); })() : 'データがありません');
       body.append(el('p', '直近1週間（3日前まで）と、その前の1週間を、投稿から72時間後の閲覧で比べています。提案は試す候補です。予約につながったかは、この数字では分かりません。翌週の同じ欄で確かめてください。', { className: 'note' }));
     } catch (e) { body.replaceChildren(el('p', why(e))); }
   }
@@ -496,6 +520,7 @@ function instagramPanel() {
         nodes.push(el('p', '数字は1日1回取り込みます。Instagram側の反映は、最大2日ほど遅れます。予約につながったかは、この数字では分かりません。', { className: 'note' }));
       }
       body.replaceChildren(...nodes);
+      headline(box, d.posts.length ? '直近30日の投稿 ' + d.posts.length + '件' + (d.stale ? '（更新が止まっています）' : '') : '直近30日の記録はありません');
     } catch (e) { body.replaceChildren(el('p', why(e))); }
   }
   box.append(el('h2', 'Instagramの数字'), body);
@@ -516,6 +541,7 @@ function statusPanel() {
   async function load() {
     try {
       const d = await call('statusCards', token);
+      headline(box, d.cards.slice(0, 2).map(c => CARD_NAMES[c.key] + '：' + (STATE_WORDS[c.state] || STATE_WORDS.unreadable)).join('／'));
       body.replaceChildren(...d.cards.map(c => {
         const card = el('div', '', { className: 'card' });
         card.append(el('strong', CARD_NAMES[c.key]), el('div', STATE_WORDS[c.state] || STATE_WORDS.unreadable));
@@ -547,10 +573,13 @@ function planPanel() {
     const card = el('div', '', { className: 'card' }), goal = i.target && !none(i.target.value) ? i.target : null;
     const rate = goal && goal.value > 0 && !none(i.actual) ? Math.round(i.actual / goal.value * 100) + '%' : '';
     card.append(el('strong', i.name + (i.store && i.store !== '全体' ? '（' + i.store + '）' : '')));
-    card.append(el('div', ymText(i.month) + '（途中）：' + fmt(i.actual, i.unit) + (goal ? ' ／ 目標 ' + fmt(goal.value, i.unit) + (goal.fixed ? '' : '（仮）') + (rate ? '（' + rate + '）' : '') : '')
-      + (i.incomplete ? '　※数字の入っていない店があります' : ''), { className: 'big' }));
     const before = i.prevTarget && !none(i.prevTarget.value) ? i.prevTarget : null;
-    card.append(el('div', ymText(i.prevMonth) + '：' + fmt(i.prevActual, i.unit) + (before ? ' ／ 目標 ' + fmt(before.value, i.unit) : '') + (i.prevIncomplete ? '　※数字の入っていない店があります' : ''), { className: 'note' }));
+    const thisLine = ymText(i.month) + '（途中）：' + fmt(i.actual, i.unit) + (goal ? ' ／ 目標 ' + fmt(goal.value, i.unit) + (goal.fixed ? '' : '（仮）') + (rate ? '（' + rate + '）' : '') : '')
+      + (i.incomplete ? '　※数字の入っていない店があります' : '');
+    const lastLine = ymText(i.prevMonth) + '：' + fmt(i.prevActual, i.unit) + (before ? ' ／ 目標 ' + fmt(before.value, i.unit) : '') + (i.prevIncomplete ? '　※数字の入っていない店があります' : '');
+    // This month is empty until its numbers are entered: then the last month with a number is the big line, so the card never opens on a dash.
+    if (none(i.actual) && !none(i.prevActual)) card.append(el('div', lastLine, { className: 'big' }), el('div', ymText(i.month) + '（途中）：まだ数字がありません', { className: 'note' }));
+    else card.append(el('div', thisLine, { className: 'big' }), el('div', lastLine, { className: 'note' }));
     card.append(el('div', (i.kind ? i.kind + '／' : '') + (i.owner ? '担当：' + i.owner : '担当：未定') + (i.scope === 'visible' ? '／見える店舗の合計' : '') + (i.source === '手入力' ? '／手入力' : ''), { className: 'note' }));
     return card;
   }
@@ -624,8 +653,16 @@ function planPanel() {
   }
   function render(d) {
     const parts = [];
+    const sales = d.indicators.filter(i => i.name === '月の売上').sort((x, y) => (x.store === '全体' ? 0 : 1) - (y.store === '全体' ? 0 : 1))[0];
+    const latest = sales && (!none(sales.actual) ? [sales.month, sales.actual] : !none(sales.prevActual) ? [sales.prevMonth, sales.prevActual] : null);
+    headline(box, '遅れ ' + d.counts.late + '件／未完了 ' + d.counts.open + '件' + (latest ? '／' + (sales.store && sales.store !== '全体' ? sales.store + 'の' : '') + '売上 ' + ymText(latest[0]) + ' ' + fmt(latest[1], sales.unit) : ''));
     parts.push(el('h3', '今月の指標'));
-    parts.push(...(d.indicators.length ? d.indicators.map(indicator) : [el('p', 'まだ決めていません。山口さんとの打ち合わせで決めます。')]));
+    if (d.indicators.length) {
+      const all = el('details');
+      all.append(el('summary', '指標をすべて見る（' + d.indicators.length + '件）'), ...d.indicators.map(indicator));
+      // Sales first, outside the fold: it is the number asked for most.
+      parts.push(...d.indicators.filter(i => i.name === '月の売上').slice(0, 5).map(indicator), all);
+    } else parts.push(el('p', 'まだ決めていません。山口さんとの打ち合わせで決めます。'));
     if (d.hiddenStores.length) parts.push(el('p', '見えない店舗の数字は、合計にも入りません。', { className: 'note' }));
     parts.push(el('h3', 'やること（タスク）'), tasks(d));
     parts.push(el('h3', '月次見直し（原因と改善策）'));
@@ -633,7 +670,10 @@ function planPanel() {
       : [el('p', 'まだ記録がありません。毎月10日の見直しから始まります。')]));
     parts.push(reviewForm(d));
     parts.push(el('h3', '年間計画'));
-    parts.push(...(d.year.length ? [table(['時期', 'ねらい', 'お客様・売上', '料金・商品', '人', '仕組み'], d.year.map(y => [y.when, y.theme, y.customers || '—', y.price || '—', y.people || '—', y.system || '—']), true)] : []));
+    const yearBox = el('details');
+    yearBox.append(el('summary', '年間計画を見る'));
+    parts.push(yearBox);
+    (yearBox).append(...(d.year.length ? [table(['時期', 'ねらい', 'お客様・売上', '料金・商品', '人', '仕組み'], d.year.map(y => [y.when, y.theme, y.customers || '—', y.price || '—', y.people || '—', y.system || '—']), true)] : []));
     body.replaceChildren(...parts);
   }
   async function load() {
