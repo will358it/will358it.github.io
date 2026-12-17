@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UkX339UEbIa+w2T1fAUeiwU3G79Nn6EP3H/4aTpqMa8='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src https://script.google.com https://script.googleusercontent.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Xy255oTjk/SvYNpcPhSeY4llT0NXw0XqWEs99B+N+VA='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src https://script.google.com https://script.googleusercontent.com">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
@@ -18,6 +18,8 @@ select{font:inherit;color:#14213d;background:#fff;border:1px solid #c7d2e8;borde
 table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{border-bottom:1px solid #c7d2e8;padding:6px 8px;text-align:right;white-space:nowrap}
 th:first-child,td:first-child{text-align:left;white-space:normal}
+.left th,.left td{text-align:left;white-space:normal;vertical-align:top}
+textarea{font:inherit;width:100%;box-sizing:border-box;border:1px solid #c7d2e8;border-radius:6px;padding:8px;color:#14213d;min-height:64px}
 @media (max-width:480px){table{font-size:12.5px}th,td{padding:6px 3px}}
 a{color:#1d4ed8}
 a.button{color:#fff}
@@ -129,7 +131,8 @@ async function home() {
     me.accounts.forEach(a => list.append(el('li', a)));
     const nodes = [el('p', me.name + ' さん'), el('h2', 'あなたに見える区分'),
       me.accounts.length ? list : el('p', 'まだ何も許可されていません。オーナーに連絡してください。'),
-      ...(me.status ? [statusPanel()] : []), ...(me.sns ? [advicePanel(), instagramPanel(), followersPanel(), numbersPanel(me)] : [])];
+      ...(me.plan ? [planPanel()] : []), ...(me.status ? [statusPanel()] : []), ...(me.sns ? [advicePanel(), instagramPanel(), followersPanel(), numbersPanel(me)] : []),
+      ...(me.role === 'owner' ? [shopPanel()] : [])];
     if (me.role === 'owner') nodes.push(await ownerPanel());
     else {
       const out = el('button', 'ログアウト', { className: 'plain' });
@@ -154,8 +157,9 @@ async function home() {
 const count = v => v === null || v === undefined ? '未取得' : Number(v).toLocaleString('ja-JP');
 const jst = iso => iso ? new Date(iso).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'なし';
 
-function table(heads, rows) {
+function table(heads, rows, left) {
   const t = el('table'), wrap = el('div', '', { className: 'scroll' });
+  if (left) t.className = 'left';
   [heads, ...rows].forEach((cells, i) => {
     const tr = el('tr');
     cells.forEach(c => tr.append(el(i ? 'td' : 'th', String(c))));
@@ -235,7 +239,8 @@ function svg(tag, attrs, text) {
 
 // One line, one measure. A day without a value breaks the line; it is never drawn as zero.
 // fromZero is false for follower counts, where a change of a few would otherwise be invisible; both ends are labelled.
-function lineChart(points, name, fromZero) {
+function lineChart(points, name, fromZero, fmt) {
+  fmt = fmt || monthDay;
   const box = el('div', '', { className: 'chart' }), known = points.filter(p => typeof p.value === 'number');
   if (!known.length) { box.append(el('div', 'この期間の記録はありません', { className: 'note' })); return box; }
   const all = known.map(p => p.value);
@@ -247,8 +252,8 @@ function lineChart(points, name, fromZero) {
   const picture = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': name + 'の推移' });
   [top, bottom].forEach(v => picture.append(svg('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: '#c7d2e8' }),
     svg('text', { x: L - 4, y: y(v) + 4, 'text-anchor': 'end' }, short(v))));
-  picture.append(svg('text', { x: L, y: H - 4 }, monthDay(points[0].date)),
-    svg('text', { x: W - R, y: H - 4, 'text-anchor': 'end' }, monthDay(points[points.length - 1].date)));
+  picture.append(svg('text', { x: L, y: H - 4 }, fmt(points[0].date)),
+    svg('text', { x: W - R, y: H - 4, 'text-anchor': 'end' }, fmt(points[points.length - 1].date)));
   let path = '', drawing = false;
   points.forEach((p, i) => {
     if (typeof p.value !== 'number') { drawing = false; return; }
@@ -257,12 +262,12 @@ function lineChart(points, name, fromZero) {
   });
   picture.append(svg('path', { d: path, fill: 'none', stroke: '#1d4ed8', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
   const picked = el('div', '', { className: 'picked' });
-  const say = p => { picked.textContent = monthDay(p.date) + '：' + short(p.value); };
+  const say = p => { picked.textContent = fmt(p.date) + '：' + short(p.value); };
   points.forEach((p, i) => {
     if (typeof p.value !== 'number') return;
     picture.append(svg('circle', { cx: x(i), cy: y(p.value), r: 3, fill: '#1d4ed8' }));
     const hit = svg('rect', { x: x(i) - 6, y: T, width: 12, height: H - T - B, fill: 'transparent' });
-    hit.append(svg('title', {}, monthDay(p.date) + '：' + short(p.value)));
+    hit.append(svg('title', {}, fmt(p.date) + '：' + short(p.value)));
     ['click', 'mouseenter'].forEach(type => hit.addEventListener(type, () => say(p)));
     picture.append(hit);
   });
@@ -414,6 +419,42 @@ function advicePanel() {
   return box;
 }
 
+// Store numbers, owner only. Counts and yen from the goal-plan sheet; a blank is a dash, never zero.
+function shopPanel() {
+  const box = el('div'), body = el('div');
+  // A blank may arrive as null or as nothing at all (Google drops it on the way); both mean "no number", never zero.
+  const none = v => v === null || v === undefined;
+  const num = v => none(v) ? '—' : count(v);
+  const yen = v => none(v) ? '—' : Number(v).toLocaleString('ja-JP') + '円';
+  const pct = v => none(v) ? '—' : Math.round(v * 100) + '%';
+  const ym = key => key.slice(0, 4) + '年' + Number(key.slice(5, 7)) + '月';
+  const nextKey = key => { const d = new Date(Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)), 1)); return d.toISOString().slice(0, 7); };
+  function store(s) {
+    const part = el('div'), byKey = Object.fromEntries(s.months.map(m => [m.key, m]));
+    const before = key => byKey[(Number(key.slice(0, 4)) - 1) + key.slice(4)];
+    const shown = s.months.slice(-6).reverse(), semi = shown.some(m => !none(m.semi));
+    part.append(el('h3', s.store), table(['年月', '売上', '来店', '前年同月', '新規', '再来', ...(semi ? ['準固定'] : []), '固定', 'ごぶさた', 'リピート率'],
+      shown.map(m => [m.key.replace('-', '/') + (m.partial ? '（途中）' : ''), yen(m.sales), num(m.visits), before(m.key) ? num(before(m.key).visits) : '—',
+        num(m.new), num(m.second), ...(semi ? [num(m.semi)] : []), num(m.regular), num(m.away), pct(m.repeat)])));
+    const full = s.months.filter(m => !m.partial), points = [];
+    for (let key = full.length ? full[0].key : ''; key && key <= full[full.length - 1].key; key = nextKey(key)) points.push({ date: key + '-01', value: byKey[key] ? byKey[key].visits : null });
+    if (points.filter(p => typeof p.value === 'number').length >= 2) part.append(el('div', '来店人数（月ごと）', { className: 'note' }), lineChart(points, s.store + 'の来店人数', true, d => ym(d.slice(0, 7))));
+    return part;
+  }
+  async function load() {
+    try {
+      const d = await call('shopNumbers', token);
+      body.replaceChildren(...(d.stores.length ? d.stores.map(store) : [el('p', 'まだ数字がありません。')]),
+        el('p', '各店のカルテや売上の集計が書いた数字です。名古屋・岡崎は、新規＝はじめて、再来＝2回目、固定＝3回目以降、ごぶさた＝前回から180日以上（仮の決め方）で、「準固定」はありません。豊橋・豊川は、売上の集計の区分どおりに入っています（「準固定」は豊川のみ）。店舗どうしの比較は目安です。区分の人数は、来店の合計と一致しないことがあります。', { className: 'note' }),
+        el('p', '「—」は数字がないことです。0ではありません。（途中）の月は、月の終わりまで増えます。お客様が来た理由は、この表では分かりません。', { className: 'note' }));
+    } catch (e) { body.replaceChildren(el('p', why(e))); }
+  }
+  box.append(el('h2', 'お店の数字（オーナーだけに表示）'), body);
+  body.append(el('p', '読み込んでいます…'));
+  load();
+  return box;
+}
+
 function instagramCard(p) {
   const card = el('div', '', { className: 'card' });
   card.append(el('strong', p.date + ' ' + p.account + (p.kind ? '（' + p.kind + '）' : '')), el('div', p.text),
@@ -496,6 +537,116 @@ function statusPanel() {
   return box;
 }
 
+function planPanel() {
+  const box = el('div'), body = el('div');
+  const none = v => v === null || v === undefined;
+  const fmt = (v, unit) => none(v) ? '—' : unit === '割合' ? Math.round(v * 100) + '%' : Number(v).toLocaleString('ja-JP') + (unit || '');
+  const ymText = key => key.slice(0, 4) + '年' + Number(key.slice(5, 7)) + '月';
+  const dayText = d => d ? Number(d.slice(5, 7)) + '/' + Number(d.slice(8, 10)) : '期限なし';
+  function indicator(i) {
+    const card = el('div', '', { className: 'card' }), goal = i.target && !none(i.target.value) ? i.target : null;
+    const rate = goal && goal.value > 0 && !none(i.actual) ? Math.round(i.actual / goal.value * 100) + '%' : '';
+    card.append(el('strong', i.name + (i.store && i.store !== '全体' ? '（' + i.store + '）' : '')));
+    card.append(el('div', ymText(i.month) + '（途中）：' + fmt(i.actual, i.unit) + (goal ? ' ／ 目標 ' + fmt(goal.value, i.unit) + (goal.fixed ? '' : '（仮）') + (rate ? '（' + rate + '）' : '') : '')
+      + (i.incomplete ? '　※数字の入っていない店があります' : ''), { className: 'big' }));
+    const before = i.prevTarget && !none(i.prevTarget.value) ? i.prevTarget : null;
+    card.append(el('div', ymText(i.prevMonth) + '：' + fmt(i.prevActual, i.unit) + (before ? ' ／ 目標 ' + fmt(before.value, i.unit) : '') + (i.prevIncomplete ? '　※数字の入っていない店があります' : ''), { className: 'note' }));
+    card.append(el('div', (i.kind ? i.kind + '／' : '') + (i.owner ? '担当：' + i.owner : '担当：未定') + (i.scope === 'visible' ? '／見える店舗の合計' : '') + (i.source === '手入力' ? '／手入力' : ''), { className: 'note' }));
+    return card;
+  }
+  function editTask(t) {
+    const wrap = el('div'), open = el('button', '変更', { className: 'plain' });
+    open.style.marginTop = '6px';
+    open.addEventListener('click', () => {
+      const status = el('select'), reason = el('textarea', '', { maxLength: 300, placeholder: '遅れた理由（「遅れ」にするときは必ず）' }), go = el('button', '保存');
+      ['未着手', '進行中', '完了', '遅れ', '保留'].forEach(s => { const o = el('option', s, { value: s }); if (s === t.status) o.selected = true; status.append(o); });
+      reason.value = t.reason || '';
+      go.addEventListener('click', async () => {
+        go.disabled = true;
+        try {
+          const r = await call('planSaveTask', token, { id: t.id, version: t.version === null || t.version === undefined ? 0 : t.version, status: status.value, reason: reason.value });
+          say(r.changed === false ? '変更はありませんでした。' : '保存しました。' + (r.historyOk === false ? '（変更履歴の記録に失敗しました。オーナーに伝えてください）' : ''));
+          await reload();
+        } catch (e) { say(why(e)); go.disabled = false; if (/CONFLICT/.test(String(e && e.message))) await reload(); }
+      });
+      wrap.replaceChildren(el('label', '状態'), status, el('label', '遅れた理由'), reason, go);
+    });
+    wrap.append(open);
+    return wrap;
+  }
+  function reviewForm(d) {
+    const box = el('div', '', { className: 'card' });
+    const pickable = d.indicators.filter(i => i.scope === 'all' || i.store !== '全体');
+    if (!d.canEdit || !pickable.length) return box;
+    const ind = el('select'), month = el('select'), cause = el('textarea', '', { maxLength: 500 }), measure = el('textarea', '', { maxLength: 500 }),
+      next = el('input', '', { type: 'text', maxLength: 30 }), due = el('input', '', { type: 'text', placeholder: '例 2027-01-10' }), go = el('button', '保存');
+    pickable.forEach(i => ind.append(el('option', i.name + (i.store !== '全体' ? '（' + i.store + '）' : ''), { value: i.id })));
+    [d.indicators[0].prevMonth, d.indicators[0].month].forEach(m => month.append(el('option', ymText(m), { value: m })));
+    function fillFrom() {
+      const old = d.reviews.find(r => r.month === month.value && r.indicator === ind.value);
+      cause.value = old ? old.cause : ''; measure.value = old ? old.measure : ''; next.value = old ? old.next : ''; due.value = old ? old.due : '';
+      go.dataset.version = old && old.version ? String(old.version) : '0';
+    }
+    ind.addEventListener('change', fillFrom); month.addEventListener('change', fillFrom); fillFrom();
+    go.addEventListener('click', async () => {
+      go.disabled = true;
+      try {
+        const r = await call('planSaveReview', token, { month: month.value, indicator: ind.value, version: Number(go.dataset.version), cause: cause.value, measure: measure.value, next: next.value, due: due.value });
+        say(r.changed === false ? '変更はありませんでした。' : '保存しました。' + (r.historyOk === false ? '（変更履歴の記録に失敗しました。オーナーに伝えてください）' : ''));
+        await reload();
+      } catch (e) { say(why(e)); go.disabled = false; if (/CONFLICT/.test(String(e && e.message))) await reload(); }
+    });
+    box.append(el('strong', '見直しを書く・直す'), el('label', '指標'), ind, el('label', '年月'), month, el('label', '原因'), cause, el('label', '改善策'), measure,
+      el('label', '来月の担当'), next, el('label', '期限（任意）'), due, go, el('p', '目標と実績は、シートの数字が自動で入ります。', { className: 'note' }));
+    return box;
+  }
+  function tasks(d) {
+    const part = el('div'), list = el('div'), bar = el('div');
+    let pick = d.counts.late ? 'late' : 'open';
+    const soon = (d.tasks.length ? d.today : ''), week = soon ? new Date(Date.parse(soon + 'T00:00:00Z') + 7 * 86400000).toISOString().slice(0, 10) : '';
+    const filters = { late: ['遅れ', t => t.late], week: ['今週', t => t.status !== '完了' && t.status !== '保留' && t.due && t.due <= week], open: ['未完了', t => t.status !== '完了' && t.status !== '保留'], all: ['すべて', () => true] };
+    function draw() {
+      bar.replaceChildren(...Object.keys(filters).map(k => { const b = el('button', filters[k][0], { className: k === pick ? '' : 'plain' }); b.addEventListener('click', () => { pick = k; draw(); }); b.style.marginRight = '6px'; return b; }));
+      const shown = d.tasks.filter(filters[pick][1]);
+      list.replaceChildren(...(shown.length ? shown.map(t => {
+        const c = el('div', '', { className: 'card' });
+        c.append(el('strong', t.title), el('div', '期限 ' + dayText(t.due) + '／' + (t.priority || '優先度なし') + '／担当：' + (t.owner || '未定') + '／' + (t.late ? '遅れ（' + t.status + '）' : t.status), { className: 'note' }));
+        if (t.late) c.append(el('div', t.reason ? '遅れた理由：' + t.reason : '遅れた理由がまだありません', { className: 'note' }));
+        if (t.note) c.append(el('div', t.note, { className: 'note' }));
+        if (d.canEdit) c.append(editTask(t));
+        return c;
+      }) : [el('p', 'ありません。')]));
+    }
+    draw();
+    part.append(el('p', '未完了 ' + d.counts.open + '件／期限切れ ' + d.counts.late + '件（理由が空 ' + d.counts.lateNoReason + '件）'), bar, list,
+      el('p', d.canEdit ? '「変更」から、状態と遅れた理由を保存できます。保存の記録はシートの変更履歴に残ります。' : 'いまは見るだけです。', { className: 'note' }));
+    return part;
+  }
+  function render(d) {
+    const parts = [];
+    parts.push(el('h3', '今月の指標'));
+    parts.push(...(d.indicators.length ? d.indicators.map(indicator) : [el('p', 'まだ決めていません。山口さんとの打ち合わせで決めます。')]));
+    if (d.hiddenStores.length) parts.push(el('p', '見えない店舗の数字は、合計にも入りません。', { className: 'note' }));
+    parts.push(el('h3', 'やること（タスク）'), tasks(d));
+    parts.push(el('h3', '月次見直し（原因と改善策）'));
+    parts.push(...(d.reviews.length ? [table(['年月', '店舗', '原因', '改善策', '来月の担当'], d.reviews.map(r => [r.month.replace('-', '/'), r.store, r.cause || '—', r.measure || '—', r.next || '—']), true)]
+      : [el('p', 'まだ記録がありません。毎月10日の見直しから始まります。')]));
+    parts.push(reviewForm(d));
+    parts.push(el('h3', '年間計画'));
+    parts.push(...(d.year.length ? [table(['時期', 'ねらい', 'お客様・売上', '料金・商品', '人', '仕組み'], d.year.map(y => [y.when, y.theme, y.customers || '—', y.price || '—', y.people || '—', y.system || '—']), true)] : []));
+    body.replaceChildren(...parts);
+  }
+  async function load() {
+    try { render(await call('planView', token)); }
+    catch (e) { body.replaceChildren(el('p', why(e))); }
+  }
+  const reload = load;
+  box.append(el('h2', '計画（目標・やること・見直し）'), body);
+  body.append(el('p', '読み込んでいます…'));
+  load();
+  return box;
+}
+
 async function ownerPanel() {
   const data = await call('listStaff', token);
   const box = el('div'), form = el('div', '', { className: 'card' });
@@ -507,18 +658,21 @@ async function ownerPanel() {
     edit.addEventListener('click', () => { fill(p); form.scrollIntoView(); });
     card.append(el('strong', p.name), el('div', p.email, { className: 'note' }),
       el('div', (p.active ? '利用できる' : '停止中') + '／SNSの数字：' + (p.sns ? '見える' : '見えない') + '／予約の状態：' + (p.status ? '見える' : '見えない') + (p.accounts.length ? '／' + p.accounts.join('、') : '') + (p.linked ? '' : '／まだログインなし')), edit);
+    card.append(el('div', '計画：' + (p.plan ? (p.planEdit ? '書ける' : '見える') + '（' + (p.planStores || []).join('、') + '）' : '見えない'), { className: 'note' }));
     box.append(card);
   });
 
   const name = el('input', '', { type: 'text', maxLength: 30 }), email = el('input', '', { type: 'email', autocapitalize: 'off' });
   const active = el('input', '', { type: 'checkbox' }), sns = el('input', '', { type: 'checkbox' }), status = el('input', '', { type: 'checkbox' });
   const picks = data.choices.map(a => ({ a, box: el('input', '', { type: 'checkbox' }) }));
+  const plan = el('input', '', { type: 'checkbox' }), planEdit = el('input', '', { type: 'checkbox' }), planPicks = data.planStoreChoices.map(a => ({ a, box: el('input', '', { type: 'checkbox' }) }));
   const title = el('strong');
   let id = '';
   function row(before, input, after) { const l = el('label'); if (before) l.append(before); l.append(input); if (after) l.append(' ' + after); return l; }
   function fill(p) {
     id = p ? p.id : ''; title.textContent = p ? p.name + ' さんの変更' : 'スタッフを追加';
-    name.value = p ? p.name : ''; email.value = p ? p.email : ''; active.checked = p ? p.active : true; sns.checked = p ? p.sns : false; status.checked = p ? p.status : false;
+    name.value = p ? p.name : ''; email.value = p ? p.email : ''; active.checked = p ? p.active : true; sns.checked = p ? p.sns : false; status.checked = p ? p.status : false; plan.checked = p ? p.plan : false; planEdit.checked = p ? !!p.planEdit : false;
+    planPicks.forEach(x => { x.box.checked = !!p && (p.planStores || []).indexOf(x.a) >= 0; });
     picks.forEach(x => { x.box.checked = !!p && p.accounts.indexOf(x.a) >= 0; });
   }
   const save = el('button', '保存（登録）'), fresh = el('button', '入力欄を空にする', { className: 'plain' });
@@ -526,12 +680,12 @@ async function ownerPanel() {
   save.addEventListener('click', async () => {
     save.disabled = true;
     try {
-      await call('saveStaff', token, { id, name: name.value, email: email.value, active: active.checked, sns: sns.checked, status: status.checked, accounts: picks.filter(x => x.box.checked).map(x => x.a) });
+      await call('saveStaff', token, { id, name: name.value, email: email.value, active: active.checked, sns: sns.checked, status: status.checked, plan: plan.checked, planEdit: planEdit.checked, planStores: planPicks.filter(x => x.box.checked).map(x => x.a), accounts: picks.filter(x => x.box.checked).map(x => x.a) });
       await redraw('保存しました。');
     } catch (e) { say(why(e)); save.disabled = false; }
   });
   fill(null);
-  form.append(title, row('名前', name), row('Googleアカウントのメール', email), row('', active, '利用できる'), row('', sns, 'SNSの数字を見せる'), row('', status, '予約の状態を見せる'),
+  form.append(title, row('名前', name), row('Googleアカウントのメール', email), row('', active, '利用できる'), row('', sns, 'SNSの数字を見せる'), row('', status, '予約の状態を見せる'), row('', plan, '計画（やること・指標・見直し）を見せる'), row('', planEdit, '計画を書き換えられる（状態・理由・見直しを保存できる）'), el('div', '計画で見せる店舗（見せない店舗は、合計にも入りません）', { className: 'note' }), ...planPicks.map(x => row('', x.box, x.a)),
     ...picks.map(x => row('', x.box, x.a)), save, ' ', fresh);
   box.append(form);
 
