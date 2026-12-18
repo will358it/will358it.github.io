@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2Rd+aoReFWGLs0hgnpZXAh2UffmYZTw4ftTrmqUZwHc='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src https://script.google.com https://script.googleusercontent.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-TW8EU8jwsheiwa3vW6ttxk3CSvTuCel23SxxYww03Mk='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src https://script.google.com https://script.googleusercontent.com">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
@@ -151,7 +151,7 @@ async function home() {
     me.accounts.forEach(a => list.append(el('li', a)));
     const nodes = [el('p', me.name + ' さん'), el('h2', 'あなたに見える区分'),
       me.accounts.length ? list : el('p', 'まだ何も許可されていません。オーナーに連絡してください。'),
-      ...(me.plan ? [fold(planPanel(), true)] : []), ...(me.status ? [fold(statusPanel())] : []), ...(me.sns ? [fold(advicePanel()), fold(instagramPanel()), fold(followersPanel()), fold(numbersPanel(me))] : []),
+      ...(me.todo ? [fold(todoPanel(), true)] : []), ...(me.plan ? [fold(planPanel(), !me.todo)] : []), ...(me.status ? [fold(statusPanel())] : []), ...(me.sns ? [fold(advicePanel()), fold(instagramPanel()), fold(followersPanel()), fold(numbersPanel(me))] : []),
       ...(me.role === 'owner' ? [fold(shopPanel())] : [])];
     if (me.role === 'owner') nodes.push(await ownerPanel());
     else {
@@ -563,6 +563,61 @@ function statusPanel() {
   return box;
 }
 
+function todoPanel() {
+  const box = el('div'), body = el('div');
+  const dayText = d => d ? Number(d.slice(5, 7)) + '/' + Number(d.slice(8, 10)) : '期限なし';
+  async function act(button, fn) {
+    button.disabled = true;
+    try { const r = await fn(); say(r.changed === false ? '変更はありませんでした。' : '保存しました。' + (r.historyOk === false ? '（変更履歴の記録に失敗しました。オーナーに伝えてください）' : '')); await load(); }
+    catch (e) { say(why(e)); button.disabled = false; if (/CONFLICT/.test(String(e && e.message))) await load(); }
+  }
+  function card(t, d) {
+    const c = el('div', '', { className: 'card' });
+    c.append(el('strong', t.title), el('div', '期限 ' + dayText(t.due) + (t.late ? '（過ぎています）' : '') + '／' + (t.priority || '優先度なし') + '／担当：' + (t.assignee || 'まだいません'), { className: 'note' }));
+    if (t.note) c.append(el('div', t.note, { className: 'note' }));
+    if (d.role === 'owner' && !t.staffVisible) c.append(el('div', 'スタッフには見えていません', { className: 'note' }));
+    if (!t.assignee) {
+      const take = el('button', 'やります');
+      take.addEventListener('click', () => act(take, () => call('todoClaim', token, { id: t.id, version: t.version })));
+      c.append(take);
+    } else if (t.mine) {
+      const back = el('button', 'やめる（担当を空にする）', { className: 'plain' });
+      back.addEventListener('click', () => act(back, () => call('todoAssign', token, { id: t.id, version: t.version, assignee: '' })));
+      c.append(back);
+    }
+    if (d.canAssign) {
+      const pick = el('select'), go = el('button', '指名する', { className: 'plain' });
+      pick.append(el('option', '（担当なしにする）', { value: '' }));
+      d.people.forEach(p => { const o = el('option', p.name + '（いま ' + p.open + '件）', { value: p.name }); if (p.name === t.assignee) o.selected = true; pick.append(o); });
+      go.addEventListener('click', () => act(go, () => call('todoAssign', token, { id: t.id, version: t.version, assignee: pick.value })));
+      const line = el('div'); line.style.marginTop = '6px';
+      line.append(el('label', '担当を決める'), pick, go);
+      c.append(line);
+    }
+    return c;
+  }
+  function section(title, items, d, open) {
+    const det = el('details'); det.open = !!open;
+    det.append(el('summary', title + '（' + items.length + '件）'), ...(items.length ? items.map(t => card(t, d)) : [el('p', 'ありません。')]));
+    return det;
+  }
+  function render(d) {
+    const mine = d.tasks.filter(t => t.mine), free = d.tasks.filter(t => !t.assignee), others = d.tasks.filter(t => t.assignee && !t.mine);
+    headline(box, '担当がまだいない ' + free.length + '件／あなたの担当 ' + mine.length + '件');
+    const counts = el('div', 'いまの担当の数：' + d.people.map(p => p.name + ' ' + p.open + '件').join('／'), { className: 'note' });
+    body.replaceChildren(section('あなたの担当', mine, d, true), section('担当がまだいない（手を上げてください）', free, d, true), section('ほかの人の担当', others, d, false), counts,
+      el('p', '「やります」を押すと、あなたの担当になります。一度に何件でもよいですが、いまの担当の数が少ない人から、やってみてください。', { className: 'note' }));
+  }
+  async function load() {
+    try { render(await call('todoView', token)); }
+    catch (e) { body.replaceChildren(el('p', why(e))); }
+  }
+  box.append(el('h2', 'やること（担当を決める）'), body);
+  body.append(el('p', '読み込んでいます…'));
+  load();
+  return box;
+}
+
 function planPanel() {
   const box = el('div'), body = el('div');
   const none = v => v === null || v === undefined;
@@ -698,6 +753,7 @@ async function ownerPanel() {
     edit.addEventListener('click', () => { fill(p); form.scrollIntoView(); });
     card.append(el('strong', p.name), el('div', p.email, { className: 'note' }),
       el('div', (p.active ? '利用できる' : '停止中') + '／SNSの数字：' + (p.sns ? '見える' : '見えない') + '／予約の状態：' + (p.status ? '見える' : '見えない') + (p.accounts.length ? '／' + p.accounts.join('、') : '') + (p.linked ? '' : '／まだログインなし')), edit);
+    card.append(el('div', 'やること：' + (p.todo ? '見える' : '見えない'), { className: 'note' }));
     card.append(el('div', '計画：' + (p.plan ? (p.planEdit ? '書ける' : '見える') + '（' + (p.planStores || []).join('、') + '）' : '見えない'), { className: 'note' }));
     box.append(card);
   });
@@ -705,13 +761,13 @@ async function ownerPanel() {
   const name = el('input', '', { type: 'text', maxLength: 30 }), email = el('input', '', { type: 'email', autocapitalize: 'off' });
   const active = el('input', '', { type: 'checkbox' }), sns = el('input', '', { type: 'checkbox' }), status = el('input', '', { type: 'checkbox' });
   const picks = data.choices.map(a => ({ a, box: el('input', '', { type: 'checkbox' }) }));
-  const plan = el('input', '', { type: 'checkbox' }), planEdit = el('input', '', { type: 'checkbox' }), planPicks = data.planStoreChoices.map(a => ({ a, box: el('input', '', { type: 'checkbox' }) }));
+  const todo = el('input', '', { type: 'checkbox' }), plan = el('input', '', { type: 'checkbox' }), planEdit = el('input', '', { type: 'checkbox' }), planPicks = data.planStoreChoices.map(a => ({ a, box: el('input', '', { type: 'checkbox' }) }));
   const title = el('strong');
   let id = '';
   function row(before, input, after) { const l = el('label'); if (before) l.append(before); l.append(input); if (after) l.append(' ' + after); return l; }
   function fill(p) {
     id = p ? p.id : ''; title.textContent = p ? p.name + ' さんの変更' : 'スタッフを追加';
-    name.value = p ? p.name : ''; email.value = p ? p.email : ''; active.checked = p ? p.active : true; sns.checked = p ? p.sns : false; status.checked = p ? p.status : false; plan.checked = p ? p.plan : false; planEdit.checked = p ? !!p.planEdit : false;
+    name.value = p ? p.name : ''; email.value = p ? p.email : ''; active.checked = p ? p.active : true; sns.checked = p ? p.sns : false; status.checked = p ? p.status : false; todo.checked = p ? !!p.todo : false; plan.checked = p ? p.plan : false; planEdit.checked = p ? !!p.planEdit : false;
     planPicks.forEach(x => { x.box.checked = !!p && (p.planStores || []).indexOf(x.a) >= 0; });
     picks.forEach(x => { x.box.checked = !!p && p.accounts.indexOf(x.a) >= 0; });
   }
@@ -720,12 +776,12 @@ async function ownerPanel() {
   save.addEventListener('click', async () => {
     save.disabled = true;
     try {
-      await call('saveStaff', token, { id, name: name.value, email: email.value, active: active.checked, sns: sns.checked, status: status.checked, plan: plan.checked, planEdit: planEdit.checked, planStores: planPicks.filter(x => x.box.checked).map(x => x.a), accounts: picks.filter(x => x.box.checked).map(x => x.a) });
+      await call('saveStaff', token, { id, name: name.value, email: email.value, active: active.checked, sns: sns.checked, status: status.checked, todo: todo.checked, plan: plan.checked, planEdit: planEdit.checked, planStores: planPicks.filter(x => x.box.checked).map(x => x.a), accounts: picks.filter(x => x.box.checked).map(x => x.a) });
       await redraw('保存しました。');
     } catch (e) { say(why(e)); save.disabled = false; }
   });
   fill(null);
-  form.append(title, row('名前', name), row('Googleアカウントのメール', email), row('', active, '利用できる'), row('', sns, 'SNSの数字を見せる'), row('', status, '予約の状態を見せる'), row('', plan, '計画（やること・指標・見直し）を見せる'), row('', planEdit, '計画を書き換えられる（状態・理由・見直しを保存できる）'), el('div', '計画で見せる店舗（見せない店舗は、合計にも入りません）', { className: 'note' }), ...planPicks.map(x => row('', x.box, x.a)),
+  form.append(title, row('名前', name), row('Googleアカウントのメール', email), row('', active, '利用できる'), row('', sns, 'SNSの数字を見せる'), row('', status, '予約の状態を見せる'), row('', todo, 'やること（担当を決める）を見せる'), row('', plan, '計画（やること・指標・見直し）を見せる'), row('', planEdit, '計画を書き換えられる（状態・理由・見直しを保存できる）'), el('div', '計画で見せる店舗（見せない店舗は、合計にも入りません）', { className: 'note' }), ...planPicks.map(x => row('', x.box, x.a)),
     ...picks.map(x => row('', x.box, x.a)), save, ' ', fresh);
   box.append(form);
 
